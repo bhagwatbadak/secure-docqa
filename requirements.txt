@@ -2,4 +2,5 @@ pypdf
 scikit-learn
 numpy
 pytest
-streamlit
+streamlit>=1.50
+openai
