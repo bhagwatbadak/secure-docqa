@@ -1,0 +1,13 @@
+Acme Technologies Employee Policy Handbook
+
+Leave Policy
+Every full-time employee receives 18 days of paid casual leave per year. Sick leave is 10 days per year and a medical certificate is required for sick leave longer than 2 consecutive days. Unused casual leave can be carried forward up to a maximum of 6 days into the next calendar year. Maternity leave is 26 weeks and paternity leave is 5 working days.
+
+Working Hours and Remote Work
+Standard working hours are 9:30 AM to 6:30 PM, Monday to Friday. Employees may work remotely up to 2 days per week with manager approval. All remote work must use the company VPN and an approved laptop. Public Wi-Fi without VPN is not allowed when accessing company systems.
+
+Expense Reimbursement
+Travel and client meeting expenses are reimbursed within 15 working days of submitting receipts on the finance portal. Meals during business travel are reimbursed up to 1,200 rupees per day. Claims without receipts are not accepted. For help contact the finance team at finance@acme-example.com or call 9876543210.
+
+Information Security
+Passwords must be at least 12 characters and changed every 90 days. Employees must never share passwords or one-time codes with anyone, including IT staff. Lost laptops or phones must be reported to the security team within 2 hours. Confidential documents must not be uploaded to personal cloud storage.

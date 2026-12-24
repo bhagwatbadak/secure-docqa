@@ -1,0 +1,5 @@
+# Extra libraries for Week 2 (embeddings + FAISS + LLM). Install with:
+#   pip install -r requirements-rag.txt
+sentence-transformers
+faiss-cpu
+openai
