@@ -10,7 +10,8 @@ How Streamlit works (important for beginners):
   Streamlit remembers for you.
 
 Layout:
-  Sidebar : upload documents, set strictness, try sample attacks
+  Main top: upload documents (PDF / TXT)
+  Sidebar : RAG settings, strictness, try sample attacks
   Tab 1   : chat with your documents
   Tab 2   : security log (counts of answered / blocked / refused, hidden data)
 """
@@ -73,17 +74,22 @@ def handle_question(question: str):
     })
 
 
+# ============================ MAIN PAGE: TOP ============================
+st.title("🛡️ SecureDocQA")
+st.caption("Ask questions about your documents. Answers come only from "
+           "your files, attacks are blocked, personal data is hidden.")
+
+with st.container(border=True):
+    st.subheader("📁 Upload your documents")
+    files = st.file_uploader("Drag and drop PDF or TXT files here (or click Browse)",
+                             type=["pdf", "txt"], accept_multiple_files=True)
+    status_box = st.empty()     # filled in later, once the documents are indexed
+
 # =============================== SIDEBAR ===============================
 with st.sidebar:
-    st.title("🛡️ SecureDocQA")
-    st.caption("Ask questions about your documents. Answers come only from "
-               "your files, attacks are blocked, personal data is hidden.")
+    st.header("⚙️ Settings")
 
-    st.subheader("1. Documents")
-    files = st.file_uploader("Upload PDF or TXT files", type=["pdf", "txt"],
-                             accept_multiple_files=True)
-
-    st.subheader("2. RAG settings")
+    st.subheader("1. RAG settings")
     retriever_label = st.radio(
         "Retriever", ["TF-IDF (fast, word match)", "Embeddings + FAISS (meaning match)"],
         help="Embeddings need: pip install -r requirements-rag.txt")
@@ -102,17 +108,18 @@ with st.sidebar:
                 state.qa = build_index(files, "tfidf", use_llm)
             state.docs_key = key
             state.messages, state.log = [], []
-    st.success(f"{len(state.qa.chunks)} chunks indexed"
-               + ("" if files else " (sample policy document)"))
+    status_box.success(f"✅ {len(state.qa.chunks)} chunks indexed from "
+                       + (f"{len(files)} uploaded file(s)" if files
+                          else "the built-in sample policy document (upload your own above)"))
     if use_llm and state.qa.generator is None:
         st.warning("LLM_API_KEY is not set, so answers quote the documents instead.")
 
-    st.subheader("3. Strictness")
+    st.subheader("2. Strictness")
     state.qa.min_score = st.slider(
         "Minimum match score", 0.02, 0.60, float(state.qa.min_score), 0.01,
         help="Higher = the assistant refuses more often instead of guessing.")
 
-    st.subheader("4. Try an attack")
+    st.subheader("3. Try an attack")
     attack = st.selectbox("Sample attack prompts", SAMPLE_ATTACKS)
     if st.button("Send attack", use_container_width=True):
         handle_question(attack)
