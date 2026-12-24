@@ -46,10 +46,22 @@ class LLMGenerator:
         return cls(client, os.getenv("LLM_MODEL", "gpt-4o-mini"))
 
     def generate(self, question: str, passages: list[str]) -> str:
+        options = {}
+        # Optional: for "thinking" models (e.g. gpt-oss) set LLM_REASONING_EFFORT=low
+        # to make them answer faster. Leave it unset for other models.
+        if os.getenv("LLM_REASONING_EFFORT"):
+            options["reasoning_effort"] = os.getenv("LLM_REASONING_EFFORT")
+
         resp = self.client.chat.completions.create(
             model=self.model,
             messages=build_messages(question, passages),
             temperature=0,            # 0 = most consistent, least creative
-            max_tokens=300,
+            # "Thinking" models spend part of this budget on hidden reasoning,
+            # so it must be generous or the visible answer comes back empty.
+            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "1500")),
+            **options,
         )
-        return resp.choices[0].message.content.strip()
+        answer = (resp.choices[0].message.content or "").strip()
+        if not answer:                # nothing visible came back: let the caller fall back
+            raise RuntimeError("the LLM returned an empty answer")
+        return answer
