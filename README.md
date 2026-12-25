@@ -59,7 +59,7 @@ Local, one terminal session (PowerShell):
 ```powershell
 $env:LLM_API_KEY="your-key"
 $env:LLM_BASE_URL="https://api.groq.com/openai/v1"
-$env:LLM_MODEL="llama-3.3-70b-versatile"      # check the current name in your provider dashboard
+$env:LLM_MODEL="openai/gpt-oss-20b"      # check the current name in your provider dashboard
 streamlit run app.py
 ```
 Or copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` (Git ignores it) and fill it in.
@@ -74,3 +74,15 @@ Or copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` (Git igno
 - **With LLM**: an LLM writes a short answer with citations. Limits: `LLM_MAX_CALLS` per visitor (default 15)
   and `LLM_MAX_GLOBAL` per day for all visitors (default 200). When a limit is reached, or the provider
   returns an error or rate limit, the app automatically answers in Without-LLM mode and says so.
+
+## Hindi, Marathi and English (multilingual)
+- Upload English, Hindi or Marathi documents (TXT, or PDFs with real Unicode text) and ask in any of them.
+- TF-IDF mode switches to character n-grams for Devanagari text, so Marathi/Hindi word endings still match.
+- Embeddings mode uses a multilingual model (`paraphrase-multilingual-MiniLM-L12-v2`, set `EMBEDDING_MODEL` to change it), so a Marathi question can even find an English or Hindi passage.
+- Guardrails include Hindi, Marathi and romanised attack phrases, and personal data written with Devanagari digits is masked.
+- Scanned (image) PDFs and PDFs with old non-Unicode fonts cannot be read; the app shows a warning for them.
+- Try `demo/policy_hindi.txt` and `demo/policy_marathi.txt`.
+
+## Microphone
+The "Ask with your voice" panel records a question and turns it into text with a Whisper model, then sends it through the same guardrails as a typed question. It needs `LLM_API_KEY` and is limited by `VOICE_MAX_CALLS` per visitor and `VOICE_MAX_GLOBAL` per day.
+Browsers only allow the microphone on https:// pages or on localhost.

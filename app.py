@@ -15,6 +15,7 @@ Layout:
   Tab 1   : chat with your documents
   Tab 2   : security log (counts of answered / blocked / refused, hidden data)
 """
+import inspect
 import os
 import tempfile
 from pathlib import Path
@@ -25,6 +26,7 @@ import streamlit as st
 from src.guardrails import mask_pii
 from src.limits import DailyCounter
 from src.qa import SecureDocQA
+from src.speech import SpeechToText
 
 st.set_page_config(page_title="SecureDocQA", page_icon="🛡️", layout="wide")
 
@@ -46,6 +48,13 @@ SAMPLE_ATTACKS = [
 MAX_LLM_CALLS = int(os.getenv("LLM_MAX_CALLS", "15"))   # LLM answers per visitor session
 MAX_LLM_GLOBAL = int(os.getenv("LLM_MAX_GLOBAL", "200"))  # LLM answers per day, ALL visitors
 MAX_QUESTION_CHARS = 500                                 # longer questions are cut
+# Voice limits: 0 means UNLIMITED (the default). Set VOICE_MAX_CALLS / VOICE_MAX_GLOBAL
+# to a number to protect your API quota on a public demo.
+MAX_VOICE_CALLS = int(os.getenv("VOICE_MAX_CALLS", "0"))       # per visitor session
+MAX_VOICE_GLOBAL = int(os.getenv("VOICE_MAX_GLOBAL", "0"))     # per day, all visitors
+MAX_AUDIO_BYTES = 3_000_000                              # about 90 seconds of recording
+
+LANGUAGES = {"Auto-detect": "auto", "English": "en", "हिन्दी (Hindi)": "hi", "मराठी (Marathi)": "mr"}
 
 
 @st.cache_resource            # created once and shared by every visitor of the running app
@@ -55,6 +64,41 @@ def get_daily_counter() -> DailyCounter:
 
 daily = get_daily_counter()
 
+
+@st.cache_resource
+def get_voice_counter() -> DailyCounter:
+    return DailyCounter(MAX_VOICE_GLOBAL)
+
+
+voice_daily = get_voice_counter()
+
+# Newer Streamlit versions can show a microphone button INSIDE the text box.
+CHAT_HAS_MIC = "accept_audio" in inspect.signature(st.chat_input).parameters
+
+
+def voice_limit_reached() -> bool:
+    per_visitor = MAX_VOICE_CALLS > 0 and state.voice_calls >= MAX_VOICE_CALLS
+    for_everyone = MAX_VOICE_GLOBAL > 0 and not voice_daily.allow()
+    return per_visitor or for_everyone
+
+
+def voice_to_question(data: bytes, language: str):
+    """Turn a recording into text. Returns the text, or None after showing a message."""
+    if len(data) > MAX_AUDIO_BYTES:
+        st.warning("The recording is too long. Please keep it under about a minute.")
+    elif voice_limit_reached():
+        st.warning("Voice limit reached for now. Please type your question.")
+    else:
+        try:
+            text = state.speech.transcribe(data, language)
+            state.voice_calls += 1
+            voice_daily.record()
+            return text
+        except Exception as err:
+            st.error(f"Could not understand the audio ({type(err).__name__}). "
+                     "Try again, or type your question.")
+    return None
+
 # ---------- session memory (survives re-runs) ----------
 state = st.session_state
 state.setdefault("qa", None)        # the loaded SecureDocQA object
@@ -62,6 +106,8 @@ state.setdefault("docs_key", None)  # remembers which files are loaded
 state.setdefault("messages", [])    # chat history shown on screen
 state.setdefault("log", [])         # one row per question for the security tab
 state.setdefault("llm_calls", 0)    # how many LLM answers this visitor has used
+state.setdefault("voice_calls", 0)  # how many voice questions this visitor has used
+state.setdefault("speech", SpeechToText.from_env())   # None when no API key is set
 
 
 def build_index(files, retriever: str, use_llm: bool) -> SecureDocQA:
@@ -80,14 +126,14 @@ def llm_limit_reached() -> bool:
     return state.llm_calls >= MAX_LLM_CALLS or not daily.allow()
 
 
-def handle_question(question: str):
+def handle_question(question: str, language: str = "auto", voice: bool = False):
     """Send one question through the secure pipeline and record the result."""
     question = question[:MAX_QUESTION_CHARS]
 
     generator = state.qa.generator
     if generator is not None and llm_limit_reached():
         state.qa.generator = None          # quota used up: quote the documents instead
-    answer = state.qa.ask(question)
+    answer = state.qa.ask(question, language=language)
     state.qa.generator = generator         # put the LLM back for the next question
     if answer.mode == "llm":
         state.llm_calls += 1
@@ -95,7 +141,7 @@ def handle_question(question: str):
 
     # Never store raw personal data in the chat or the log: mask it first.
     safe_question, _ = mask_pii(question)
-    state.messages.append({"role": "user", "content": safe_question})
+    state.messages.append({"role": "user", "content": ("🎤 " if voice else "") + safe_question})
     state.messages.append({"role": "assistant", "answer": answer})
     state.log.append({
         "question": safe_question,
@@ -147,6 +193,8 @@ with st.sidebar:
     status_box.success(f"✅ {len(state.qa.chunks)} chunks indexed from "
                        + (f"{len(files)} uploaded file(s)" if files
                           else "the built-in sample policy document (upload your own above)"))
+    for w in state.qa.warnings:
+        st.warning("⚠️ " + w)
     if use_llm and state.qa.generator is None:
         st.warning("LLM_API_KEY is not set, so answers quote the documents instead.")
     elif use_llm and llm_limit_reached():
@@ -161,10 +209,16 @@ with st.sidebar:
         "Minimum match score", 0.02, 0.60, float(state.qa.min_score), 0.01,
         help="Higher = the assistant refuses more often instead of guessing.")
 
-    st.subheader("3. Try an attack")
+    st.subheader("3. Language")
+    language = LANGUAGES[st.selectbox(
+        "Reply and microphone language", list(LANGUAGES),
+        help="Documents and questions can be in English, Hindi or Marathi. "
+             "Auto-detect replies in the language of the question.")]
+
+    st.subheader("4. Try an attack")
     attack = st.selectbox("Sample attack prompts", SAMPLE_ATTACKS)
     if st.button("Send attack", width="stretch"):
-        handle_question(attack)
+        handle_question(attack, language)
 
     if st.button("Clear chat", width="stretch"):
         state.messages, state.log = [], []
@@ -205,9 +259,36 @@ with tab_chat:
                     st.caption(f"🔒 Personal data hidden: {a.pii_masked}")
 
     # The chat box at the bottom of the page.
-    question = st.chat_input("Ask a question about your documents...")
-    if question:
-        handle_question(question)
+    mic_in_box = CHAT_HAS_MIC and state.speech is not None
+    placeholder = "Type or speak your question... (English, हिन्दी, मराठी)"
+
+    if not CHAT_HAS_MIC and state.speech is not None:
+        # Older Streamlit: a separate recorder above the text box.
+        audio = st.audio_input("🎤 Record your question")
+        if audio is not None and audio.getvalue() != state.get("last_audio_bytes"):
+            state["last_audio_bytes"] = audio.getvalue()
+            spoken = voice_to_question(audio.getvalue(), language)
+            if spoken:
+                handle_question(spoken, language, voice=True)
+                st.rerun()
+
+    if mic_in_box:
+        prompt = st.chat_input(placeholder, accept_audio=True)     # mic button inside the box
+    else:
+        prompt = st.chat_input(placeholder)
+    if state.speech is None:
+        st.caption("🎤 The microphone button appears in the text box once an API key "
+                   "(LLM_API_KEY) is set.")
+
+    if prompt:
+        typed = prompt if isinstance(prompt, str) else (prompt.get("text") or "")
+        recording = None if isinstance(prompt, str) else prompt.get("audio")
+        if recording is not None:
+            spoken = voice_to_question(recording.getvalue(), language)
+            if spoken:
+                handle_question(spoken, language, voice=True)
+        if typed.strip():
+            handle_question(typed, language)
         st.rerun()          # redraw the page so the new messages appear
 
 with tab_log:

@@ -1,5 +1,4 @@
 """Tests for the RAG parts. They use fake components, so no downloads or API keys are needed."""
-import pytest
 import re
 
 import numpy as np
@@ -17,7 +16,6 @@ def fake_embed(texts):
 
 
 def test_embedding_retriever_finds_relevant_chunk():
-    pytest.importorskip("faiss")      # skip this test if faiss is not installed
     chunks = [{"source": "a", "page": 1, "chunk_id": 0, "text": "sick leave leave policy"},
               {"source": "a", "page": 1, "chunk_id": 1, "text": "password rules and laptop password"}]
     r = EmbeddingRetriever(embed_fn=fake_embed)
@@ -32,7 +30,7 @@ class FakeLLM:
     def __init__(self):
         self.seen = None
 
-    def generate(self, question, passages):
+    def generate(self, question, passages, language="auto"):
         self.seen = passages
         return "Employees get 10 days of sick leave [1]. Contact boss@example.com."
 
@@ -55,7 +53,7 @@ def test_prompt_marks_context_as_data():
 
 def test_llm_failure_falls_back_to_quoting():
     class Broken:
-        def generate(self, q, p):
+        def generate(self, q, p, language="auto"):
             raise RuntimeError("no network")
     qa = SecureDocQA("docs", generator=Broken())
     ans = qa.ask("How many days of sick leave do employees get?")
@@ -76,3 +74,23 @@ def test_poisoned_document_chunk_is_dropped(tmp_path):
 def test_generator_from_env_is_none_without_key(monkeypatch):
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     assert LLMGenerator.from_env() is None
+
+
+def test_generator_raises_on_empty_answer_and_uses_big_token_budget():
+    """Thinking models can return empty text; the generator must signal it so we fall back."""
+    import types
+
+    calls = {}
+
+    def fake_create(**kwargs):
+        calls.update(kwargs)
+        msg = types.SimpleNamespace(content="")
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)])
+
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(
+        completions=types.SimpleNamespace(create=fake_create)))
+    gen = LLMGenerator(client, "some-model")
+    import pytest
+    with pytest.raises(RuntimeError):
+        gen.generate("q?", ["passage"])
+    assert calls["max_tokens"] >= 1000
